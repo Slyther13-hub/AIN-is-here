@@ -472,7 +472,7 @@ function restoreSession(){
  // returns to the exact profile that was visible.
  if(a?.type==='localWorkerProfile' && c){
    const wLocal=getSavedWorker();
-   if(wLocal?.subscribed){
+   if(w){
      localWorkerProfileForCustomer();
      return;
    }
