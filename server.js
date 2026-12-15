@@ -1,6 +1,7 @@
 const express = require('express');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 const crypto = require('crypto');
 const path = require('path');
@@ -67,17 +68,44 @@ app.post('/api/auth/signup', async (req,res) => {
   } catch(e) { console.error(e); res.status(500).json({error:'Could not save your account to Backblaze. Check the server Backblaze settings.'}); }
 });
 
+
 app.post('/api/auth/login', async (req,res) => {
   try {
     const {role,email,password} = req.body || {};
-    if (!['worker','customer'].includes(role) || !email || !password) return res.status(400).json({error:'Enter account type, email and password.'});
+
+    if (!['worker','customer'].includes(role) || !email || !password)
+      return res.status(400).json({error:'Enter account type, email and password.'});
+
+    if (!process.env.JWT_SECRET)
+      throw new Error('JWT_SECRET is not configured.');
+
     let user;
-    try { user = await readObject(userKey(role,email)); }
-    catch(e) { if(e.name==='NoSuchKey'||e.$metadata?.httpStatusCode===404) return res.status(401).json({error:`No ${role} account found for that email.`}); throw e; }
-    if (!await bcrypt.compare(String(password),user.passwordHash)) return res.status(401).json({error:'Incorrect password.'});
-    res.json({user:publicUser(user)});
-  } catch(e) { console.error(e); res.status(500).json({error:'Login could not be completed. Please try again.'}); }
+
+    try {
+      user = await readObject(userKey(role,email));
+    } catch(e) {
+      if(e.name==='NoSuchKey'||e.$metadata?.httpStatusCode===404)
+        return res.status(401).json({error:`No ${role} account found for that email.`});
+      throw e;
+    }
+
+    if (!await bcrypt.compare(String(password),user.passwordHash))
+      return res.status(401).json({error:'Incorrect password.'});
+
+    const token = jwt.sign(
+      {sub:user.id, role:user.role},
+      process.env.JWT_SECRET,
+      {expiresIn:'7d'}
+    );
+
+    res.json({token,user:publicUser(user)});
+
+  } catch(e) {
+    console.error(e);
+    res.status(500).json({error:'Login could not be completed. Please try again.'});
+  }
 });
+
 
 app.post('/api/subscription', async (req,res) => {
   try {
