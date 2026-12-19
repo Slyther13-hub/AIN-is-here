@@ -107,7 +107,29 @@ app.post('/api/auth/login', async (req,res) => {
 });
 
 
-app.post('/api/subscription', async (req,res) => {
+function requireAuth(req,res,next) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7)
+    : '';
+
+  if (!token) {
+    return res.status(401).json({
+      error:'Authentication required. Please log in.'
+    });
+  }
+
+  try {
+    req.auth = jwt.verify(token, process.env.JWT_SECRET);
+    next();
+  } catch (e) {
+    return res.status(401).json({
+      error:'Invalid or expired login session. Please log in again.'
+    });
+  }
+}
+
+app.post('/api/subscription', requireAuth, async (req,res) => {
   try {
     const {role,email,active} = req.body || {};
     if (!['worker','customer'].includes(role) || !email) return res.status(400).json({error:'Invalid account.'});
@@ -118,7 +140,7 @@ app.post('/api/subscription', async (req,res) => {
   } catch(e) { console.error(e); res.status(500).json({error:'Could not update subscription in Backblaze.'}); }
 });
 
-app.post('/api/upload', upload.single('file'), async (req,res) => {
+app.post('/api/upload', requireAuth, upload.single('file'), async (req,res) => {
   try {
     if (!req.file) return res.status(400).json({error:'Select an image to upload.'});
     if (!req.file.mimetype.startsWith('image/')) return res.status(400).json({error:'Only image files are allowed.'});
@@ -129,7 +151,7 @@ app.post('/api/upload', upload.single('file'), async (req,res) => {
   } catch(e) { console.error(e); res.status(500).json({error:'Image upload to Backblaze failed.'}); }
 });
 
-app.get('/api/workers', async (req,res) => {
+app.get('/api/workers', requireAuth, async (req,res) => {
   try {
     const field=String(req.query.field||'');
     const listed=await s3.send(new ListObjectsV2Command({Bucket:bucket,Prefix:'users/worker/'}));
@@ -141,7 +163,7 @@ app.get('/api/workers', async (req,res) => {
     res.json({workers});
   } catch(e) { console.error(e); res.status(500).json({error:'Could not retrieve workers from Backblaze.'}); }
 });
-app.get('/api/workers/:id', async (req,res) => {
+app.get('/api/workers/:id', requireAuth, async (req,res) => {
   try {
     const listed=await s3.send(new ListObjectsV2Command({Bucket:bucket,Prefix:'users/worker/'}));
     for(const obj of (listed.Contents||[])) {
