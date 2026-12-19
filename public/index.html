@@ -110,12 +110,30 @@ function getSavedCustomer(){try{return JSON.parse(localStorage.getItem('ainCusto
 function fileAsDataURL(file){
  return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);});
 }
-async function apiRequest(path, options={}){
- const headers={...(options.body instanceof FormData?{}:{'Content-Type':'application/json'}),...(options.headers||{})};
- const response=await fetch((window.AIN_API_BASE||'')+path,{...options,headers});
- const data=await response.json().catch(()=>({}));
- if(!response.ok)throw new Error(data.error||'AIN server request failed.');
- return data;
+async function apiRequest(path, options={}) {
+  const token = localStorage.getItem('ainToken');
+
+  const headers = {
+    ...(options.body instanceof FormData ? {} : {'Content-Type':'application/json'}),
+    ...(options.headers || {})
+  };
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch((window.AIN_API_BASE || '') + path, {
+    ...options,
+    headers
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || 'AIN server request failed.');
+  }
+
+  return data;
 }
 async function uploadToBackblaze(file){
  if(!file)return '';
