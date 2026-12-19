@@ -424,6 +424,7 @@ async function demoLogin(role=''){
  if(!['customer','worker'].includes(role)){alert('Choose Customer Login or Worker Login.');return;}
  try{
   const result=await apiRequest('/api/auth/login',{method:'POST',body:JSON.stringify({role,email,password})});
+  localStorage.setItem('ainToken',result.token);
   if(role==='customer'){localStorage.setItem('ainCustomer',JSON.stringify(result.user));customerDashboard();}
   else{localStorage.setItem('ainWorkerProfile',JSON.stringify(result.user));workerDashboard();}
  }catch(e){alert(e.message);login(role,true);}
