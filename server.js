@@ -163,6 +163,122 @@ app.get('/api/workers', requireAuth, async (req,res) => {
     res.json({workers});
   } catch(e) { console.error(e); res.status(500).json({error:'Could not retrieve workers from Backblaze.'}); }
 });
+
+function chatObjectKey(workerId, customerId) {
+  return `chats/${workerId}/${customerId}.json`;
+}
+
+// Retrieve a customer's conversation with a worker.
+app.get('/api/chats/:workerId/:customerId', requireAuth, async (req,res) => {
+  try {
+    const {workerId, customerId} = req.params;
+
+    const isWorker = req.auth.role === 'worker' && req.auth.sub === workerId;
+    const isCustomer = req.auth.role === 'customer' && req.auth.sub === customerId;
+
+    if (!isWorker && !isCustomer) {
+      return res.status(403).json({error:'You cannot access this conversation.'});
+    }
+
+    try {
+      const chat = await readObject(chatObjectKey(workerId, customerId));
+      return res.json({messages:chat.messages || []});
+    } catch(e) {
+      if (e.name === 'NoSuchKey' || e.$metadata?.httpStatusCode === 404) {
+        return res.json({messages:[]});
+      }
+      throw e;
+    }
+  } catch(e) {
+    console.error(e);
+    res.status(500).json({error:'Could not load chat messages.'});
+  }
+});
+
+// Save a message in the shared Backblaze conversation.
+app.post('/api/chats/:workerId/:customerId', requireAuth, async (req,res) => {
+  try {
+    const {workerId, customerId} = req.params;
+    const text = String(req.body?.text || '').trim();
+
+    const isWorker = req.auth.role === 'worker' && req.auth.sub === workerId;
+    const isCustomer = req.auth.role === 'customer' && req.auth.sub === customerId;
+
+    if (!isWorker && !isCustomer) {
+      return res.status(403).json({error:'You cannot send messages in this conversation.'});
+    }
+
+    if (!text || text.length > 1000) {
+      return res.status(400).json({error:'Message must contain 1 to 1000 characters.'});
+    }
+
+    const key = chatObjectKey(workerId, customerId);
+    let chat = {workerId, customerId, messages:[]};
+
+    try {
+      chat = await readObject(key);
+    } catch(e) {
+      if (e.name !== 'NoSuchKey' && e.$metadata?.httpStatusCode !== 404) throw e;
+    }
+
+    const sender = req.auth.role;
+    const msg = {
+      sender,
+      receiver: sender === 'worker' ? 'customer' : 'worker',
+      text,
+      time: new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),
+      createdAt: Date.now()
+    };
+
+    chat.messages = chat.messages || [];
+    chat.messages.push(msg);
+    chat.updatedAt = new Date().toISOString();
+
+    await writeObject(key, chat);
+
+    res.status(201).json({message:msg});
+  } catch(e) {
+    console.error(e);
+    res.status(500).json({error:'Could not save chat message.'});
+  }
+});
+
+// List conversations belonging to the logged-in worker.
+app.get('/api/chats', requireAuth, async (req,res) => {
+  try {
+    if (req.auth.role !== 'worker') {
+      return res.status(403).json({error:'Only workers can view this inbox.'});
+    }
+
+    const prefix = `chats/${req.auth.sub}/`;
+    const listed = await s3.send(new ListObjectsV2Command({
+      Bucket:bucket,
+      Prefix:prefix
+    }));
+
+    const conversations = [];
+
+    for (const obj of (listed.Contents || [])) {
+      try {
+        const chat = await readObject(obj.Key);
+        conversations.push({
+          customerId:chat.customerId,
+          messages:chat.messages || [],
+          updatedAt:chat.updatedAt || ''
+        });
+      } catch(e) {
+        console.warn('Skipping unreadable chat record', obj.Key);
+      }
+    }
+
+    conversations.sort((a,b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    res.json({conversations});
+  } catch(e) {
+    console.error(e);
+    res.status(500).json({error:'Could not retrieve worker messages.'});
+  }
+});
+
 app.get('/api/workers/:id', requireAuth, async (req,res) => {
   try {
     const listed=await s3.send(new ListObjectsV2Command({Bucket:bucket,Prefix:'users/worker/'}));
