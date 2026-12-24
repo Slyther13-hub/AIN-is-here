@@ -343,35 +343,127 @@ function chatKey(workerId,customerId){return 'ainChat_'+String(workerId)+'_'+Str
 function getChatMessages(workerId,customerId){try{return JSON.parse(localStorage.getItem(chatKey(workerId,customerId))||'[]')}catch(e){return []}}
 function saveChatMessages(workerId,customerId,msgs){localStorage.setItem(chatKey(workerId,customerId),JSON.stringify(msgs));}
 
-function openChat(workerId,workerName,field,viewer='customer',customerId){
- const c=getSavedCustomer(); const w=getSavedWorker();
- const cid=customerId || c?.email || 'customer';
- const wid=workerId || ('local-'+(w?.email||w?.name||'worker'));
- localStorage.setItem('ainActiveView',JSON.stringify({type:'chat',workerId:wid,workerName,field,viewer,customerId:cid}));
- const msgs=getChatMessages(wid,cid);
- set(`<section class="page"><button class="back" onclick="${viewer==='worker'?'workerMessages()':`customerPlatform('${safe(field)}')`}">← Back</button><div class="chat-shell card"><div class="chat-head"><div class="avatar">${initials(workerName)}</div><div><strong>${escapeHtml(workerName)}</strong><small>${escapeHtml(field)} · Private chat</small></div><span class="chat-status">● Online</span></div><div id="chatMessages" class="chat-messages">${msgs.length?msgs.map(m=>chatBubble(m,viewer)).join(''):`<div class="chat-empty">Start the conversation with ${escapeHtml(workerName)}.</div>`}</div><form class="chat-form" onsubmit="event.preventDefault();sendChatMessage('${safe(wid)}','${safe(cid)}','${safe(workerName)}','${safe(field)}','${safe(viewer)}',this)"><input name="message" required maxlength="1000" placeholder="Type your message…" autocomplete="off"><button class="btn purple">Send</button></form></div></section>`);
- const box=document.getElementById('chatMessages'); if(box)box.scrollTop=box.scrollHeight;
-}
-function chatBubble(m,viewer){return `<div class="chat-bubble ${m.sender===viewer?'mine':'theirs'}"><div>${escapeHtml(m.text)}</div><small>${escapeHtml(m.time||'')}</small></div>`}
-async function sendChatMessage(workerId,customerId,workerName,field,viewer,form){
- const input=form.message; const text=input.value.trim(); if(!text)return;
- const sender=viewer==='worker'?'worker':'customer'; const receiver=sender==='worker'?'customer':'worker';
- const msg={sender,receiver,text,time:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),createdAt:Date.now()};
- const msgs=getChatMessages(workerId,customerId); msgs.push(msg); saveChatMessages(workerId,customerId,msgs); input.value=''; openChat(workerId,workerName,field,viewer,customerId);
+
+async function openChat(workerId,workerName,field,viewer='customer',customerId){
+ const c=getSavedCustomer();
+ const w=getSavedWorker();
+
+ const cid=customerId || c?.id;
+ const wid=workerId;
+
+ if(!wid || !cid){
+   alert('Could not identify both chat accounts. Please log in again.');
+   return;
+ }
+
+ localStorage.setItem('ainActiveView',JSON.stringify({
+   type:'chat',workerId:wid,workerName,field,viewer,customerId:cid
+ }));
+
+ set(`<section class="page">
+   <button class="back" onclick="${viewer==='worker'?'workerMessages()':`customerPlatform('${safe(field)}')`}">← Back</button>
+   <div class="chat-shell card">
+     <div class="chat-head">
+       <div class="avatar">${initials(workerName)}</div>
+       <div><strong>${escapeHtml(workerName)}</strong><small>${escapeHtml(field)} · Private chat</small></div>
+       <span class="chat-status">● Online</span>
+     </div>
+     <div id="chatMessages" class="chat-messages">Loading messages...</div>
+     <form class="chat-form" onsubmit="event.preventDefault();sendChatMessage('${safe(wid)}','${safe(cid)}','${safe(workerName)}','${safe(field)}','${safe(viewer)}',this)">
+       <input name="message" required maxlength="1000" placeholder="Type your message…" autocomplete="off">
+       <button class="btn purple">Send</button>
+     </form>
+   </div>
+ </section>`);
+
+ try {
+   const result=await apiRequest(
+     `/api/chats/${encodeURIComponent(wid)}/${encodeURIComponent(cid)}`
+   );
+
+   const box=document.getElementById('chatMessages');
+   if(box){
+     const msgs=result.messages || [];
+     box.innerHTML=msgs.length
+       ? msgs.map(m=>chatBubble(m,viewer)).join('')
+       : `<div class="chat-empty">Start the conversation with ${escapeHtml(workerName)}.</div>`;
+     box.scrollTop=box.scrollHeight;
+   }
+ } catch(e) {
+   alert('Could not load messages: '+e.message);
+ }
 }
 
-function workerMessages(){
- const w=getSavedWorker(); if(!w){alert('Worker profile not found.');return;}
- // Remember that the worker is on the Messages page. This is separate from
- // the worker dashboard so a browser refresh restores Messages itself.
- localStorage.setItem('ainActiveView',JSON.stringify({type:'workerMessages'}));
- const cid='customer';
- const keyPrefix='ainChat_local-'+(w.email||w.name||'worker')+'_';
- const chats=[]; for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf(keyPrefix)===0)chats.push(k)}
- if(!chats.length){set(`<section class="page"><button class="back" onclick="workerDashboard()">← Back</button><div class="card" style="padding:25px;text-align:center"><h2>Messages</h2><p>No customer chats yet.</p></div></section>`);return;}
- const rows=chats.map(k=>{const id=k.slice(keyPrefix.length);const msgs=getChatMessages('local-'+(w.email||w.name||'worker'),id);const last=msgs[msgs.length-1];return `<button class="action card" style="width:100%;text-align:left;margin-bottom:8px" onclick="openChat('local-${safe(w.email||w.name||'worker')}','Customer','${safe(w.field||'Others')}','worker','${safe(id)}')"><strong>💬 Customer</strong><small>${escapeHtml(last?.text||'New conversation')}</small></button>`}).join('');
- set(`<section class="page"><button class="back" onclick="workerDashboard()">← Back</button><div class="title"><h2>Messages</h2><p>Customer conversations for your profile.</p></div>${rows}</section>`);
+function chatBubble(m,viewer){return `<div class="chat-bubble ${m.sender===viewer?'mine':'theirs'}"><div>${escapeHtml(m.text)}</div><small>${escapeHtml(m.time||'')}</small></div>`}
+
+
+async function sendChatMessage(workerId,customerId,workerName,field,viewer,form){
+ const input=form.message;
+ const text=input.value.trim();
+ if(!text)return;
+
+ const button=form.querySelector('button[type="submit"],button');
+ if(button)button.disabled=true;
+
+ try {
+   await apiRequest(
+     `/api/chats/${encodeURIComponent(workerId)}/${encodeURIComponent(customerId)}`,
+     {
+       method:'POST',
+       body:JSON.stringify({text})
+     }
+   );
+
+   input.value='';
+   await openChat(workerId,workerName,field,viewer,customerId);
+
+ } catch(e) {
+   alert('Message could not be sent: '+e.message);
+ } finally {
+   if(button)button.disabled=false;
+ }
 }
+
+
+async function workerMessages(){
+ const w=getSavedWorker();
+ if(!w){alert('Worker profile not found.');return;}
+
+ localStorage.setItem('ainActiveView',JSON.stringify({type:'workerMessages'}));
+
+ set(`<section class="page">
+ <button class="back" onclick="workerDashboard()">← Back</button>
+ <div class="title"><h2>Messages</h2><p>Customer conversations for your profile.</p></div>
+ <div id="workerChatList" class="card" style="padding:20px">Loading messages...</div>
+ </section>`);
+
+ try {
+   const result=await apiRequest('/api/chats');
+   const conversations=result.conversations || [];
+   const box=document.getElementById('workerChatList');
+   if(!box)return;
+
+   if(!conversations.length){
+     box.innerHTML='<p>No customer chats yet.</p>';
+     return;
+   }
+
+   box.innerHTML=conversations.map(c=>{
+     const msgs=c.messages || [];
+     const last=msgs[msgs.length-1];
+     return `<button class="action card" style="width:100%;text-align:left;margin-bottom:8px"
+       onclick="openChat('${safe(w.id)}','${safe(w.name)}','${safe(w.field||'Others')}','worker','${safe(c.customerId)}')">
+       <strong>💬 Customer</strong>
+       <small>${escapeHtml(last?.text||'New conversation')}</small>
+     </button>`;
+   }).join('');
+
+ } catch(e) {
+   const box=document.getElementById('workerChatList');
+   if(box)box.innerHTML=`Could not load messages: ${escapeHtml(e.message)}`;
+ }
+}
+
 
 function fieldProfile(){const w=getSavedWorker();if(w)profile(w.name,w.field,true,'worker')}
 function updateWorkerProfile(){
