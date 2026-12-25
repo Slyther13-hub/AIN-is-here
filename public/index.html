@@ -534,6 +534,12 @@ function restoreSession(){
  // browsers report refreshes differently, which previously sent chat back
  // to a dashboard or Home.
  const w=getSavedWorker(),c=getSavedCustomer();
+ console.log('AIN RESTORE CHECK:', {
+  worker: w,
+  customer: c,
+  activeView: localStorage.getItem('ainActiveView'),
+  token: !!localStorage.getItem('ainToken')
+});
  let a=null;
  try{a=JSON.parse(localStorage.getItem('ainActiveView')||'null')}catch(e){a=null}
 
