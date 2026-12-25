@@ -522,8 +522,27 @@ async function demoLogin(role=''){
  }catch(e){alert(e.message);login(role,true);}
 }
 
-function logout(){
- localStorage.removeItem('ainActiveView');localStorage.removeItem('ainWorkerProfile');localStorage.removeItem('ainCustomer');home();
+async function logout(){
+ const worker=getSavedWorker();
+ const customer=getSavedCustomer();
+ const user=worker || customer;
+
+ try{
+   if(user && localStorage.getItem('ainToken')){
+     await apiRequest('/api/auth/logout',{
+       method:'POST',
+       body:JSON.stringify({email:user.email})
+     });
+   }
+ }catch(e){
+   console.error('Logout tracking failed:',e);
+ }
+
+ localStorage.removeItem('ainToken');
+ localStorage.removeItem('ainActiveView');
+ localStorage.removeItem('ainWorkerProfile');
+ localStorage.removeItem('ainCustomer');
+ home();
 }
 function about(){set(`<section class="about"><div class="big"><b class="a">A</b><b class="i">I</b><b class="n">N</b> is here</div><h2>All I Need</h2><p>AIN is here connects people who need a service with people who have the skills to provide it.</p><p>The interface follows the planned flow: account type → authentication → profile creation → subscription → role-based dashboard → worker/customer connection.</p></section>`)}
 function contact(){set(`<section class="contact"><div class="contact card"><h2>Contact AIN</h2><p>Tell us what you need help with.</p><form onsubmit="event.preventDefault();alert('Message submitted in this prototype.')"><div class="row"><label>Name</label><input required></div><div class="row"><label>Email</label><input type="email" required></div><div class="row"><label>Message</label><textarea required></textarea></div><button class="btn full">Send Message</button></form></div></section>`)}
