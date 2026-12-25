@@ -1,0 +1,141 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AIN Admin Office</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f1f5f9;color:#172554}
+header{background:#101d3a;color:white;padding:22px}
+header h1{margin:0}
+header p{margin:7px 0 0;color:#cbd5e1}
+main{max-width:1000px;margin:25px auto;padding:15px}
+.panel{background:white;padding:20px;border-radius:12px;margin-bottom:20px;box-shadow:0 2px 8px #0001}
+input{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:7px;margin:8px 0}
+button{padding:12px 18px;border:0;border-radius:7px;background:#155eef;color:white;font-weight:bold;cursor:pointer}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.card{background:#eaf1ff;padding:18px;border-radius:10px}
+.card strong{display:block;font-size:28px;margin-top:10px}
+table{width:100%;border-collapse:collapse;min-width:600px}
+th,td{text-align:left;padding:12px;border-bottom:1px solid #e2e8f0}
+th{background:#eef2ff}
+.table-wrap{overflow-x:auto}
+#dashboard{display:none}
+#message{margin-top:12px;color:#b91c1c}
+@media(max-width:600px){.cards{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header>
+<h1>AIN Admin Office</h1>
+<p>All I Need — Private Administration</p>
+</header>
+
+<main>
+<section class="panel" id="loginPanel">
+<h2>Administrator Login</h2>
+<p>Enter your private Admin Secret.</p>
+<input id="adminSecret" type="password" placeholder="Enter Admin Secret">
+<button onclick="loadActivity()">Access Admin Office</button>
+<p id="message"></p>
+</section>
+
+<section id="dashboard">
+<div class="cards">
+<div class="card">Total Signups<strong id="signups">0</strong></div>
+<div class="card">Total Signins<strong id="signins">0</strong></div>
+<div class="card">Total Signouts<strong id="signouts">0</strong></div>
+</div>
+
+<div class="panel" style="margin-top:20px">
+<h2>Account Activity</h2>
+<button onclick="loadActivity()">Refresh Activity</button>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Email</th>
+<th>Role</th>
+<th>Activity</th>
+<th>Date & Time</th>
+</tr>
+</thead>
+<tbody id="activityRows"></tbody>
+</table>
+</div>
+</div>
+<button onclick="logoutAdmin()">Lock Admin Office</button>
+</section>
+</main>
+
+<script>
+const API = 'https://ain-is-here-backend.onrender.com';
+
+async function loadActivity(){
+ const secret=document.getElementById('adminSecret').value;
+ const message=document.getElementById('message');
+
+ if(!secret){
+   message.textContent='Please enter your Admin Secret.';
+   return;
+ }
+
+ message.textContent='Loading activity...';
+
+ try{
+   const response=await fetch(API+'/api/admin/activity',{
+     headers:{'x-admin-secret':secret}
+   });
+
+   const data=await response.json();
+
+   if(!response.ok) throw new Error(data.error||'Access denied.');
+
+   document.getElementById('signups').textContent=data.totalSignups;
+   document.getElementById('signins').textContent=data.totalSignins;
+   document.getElementById('signouts').textContent=data.totalSignouts;
+
+   const rows=document.getElementById('activityRows');
+   rows.replaceChildren();
+
+   data.activities.forEach(item=>{
+     const tr=document.createElement('tr');
+
+     [
+       item.name,
+       item.email,
+       item.role,
+       item.action,
+       new Date(item.timestamp).toLocaleString()
+     ].forEach(value=>{
+       const td=document.createElement('td');
+       td.textContent=value||'';
+       tr.appendChild(td);
+     });
+
+     rows.appendChild(tr);
+   });
+
+   document.getElementById('loginPanel').style.display='none';
+   document.getElementById('dashboard').style.display='block';
+
+ }catch(error){
+   message.textContent=error.message;
+ }
+}
+
+function logoutAdmin(){
+ document.getElementById('adminSecret').value='';
+ document.getElementById('dashboard').style.display='none';
+ document.getElementById('loginPanel').style.display='block';
+ document.getElementById('activityRows').replaceChildren();
+ document.getElementById('message').textContent='Admin Office locked.';
+}
+</script>
+
+</body>
+</html>
