@@ -40,6 +40,22 @@ async function readObject(key) {
 async function writeObject(key,data) {
   await s3.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:JSON.stringify(data),ContentType:'application/json',CacheControl:'no-store'}));
 }
+async function recordActivity(user, action) {
+  const activity = {
+    id: crypto.randomUUID(),
+    userId: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    action,
+    timestamp: new Date().toISOString()
+  };
+
+  await writeObject( 
+    `admin-activity/${activity.id}.json`,
+    activity
+  );
+}
 function publicUser(u) {
   const { passwordHash, ...safe } = u;
   return safe;
@@ -64,6 +80,7 @@ app.post('/api/auth/signup', async (req,res) => {
       createdAt:new Date().toISOString()
     };
     await writeObject(key,user);
+    await recordActivity(user,'signup');
     res.status(201).json({user:publicUser(user)});
   } catch(e) { console.error(e); res.status(500).json({error:'Could not save your account to Backblaze. Check the server Backblaze settings.'}); }
 });
@@ -97,7 +114,7 @@ app.post('/api/auth/login', async (req,res) => {
       process.env.JWT_SECRET,
       {expiresIn:'7d'}
     );
-
+await recordActivity(user,'login');
     res.json({token,user:publicUser(user)});
 
   } catch(e) {
@@ -128,7 +145,27 @@ function requireAuth(req,res,next) {
     });
   }
 }
+app.post('/api/auth/logout', requireAuth, async (req,res) => {
+  try {
+    const {email} = req.body || {};
+    if (!email) {
+      return res.status(400).json({error:'Email is required.'});
+    }
 
+    const user = await readObject(userKey(req.auth.role,email));
+
+    if (user.id !== req.auth.sub) {
+      return res.status(403).json({error:'Invalid account.'});
+    }
+
+    await recordActivity(user,'logout');
+
+    res.json({message:'Logout recorded successfully.'});
+  } catch(e) {
+    console.error(e);
+    res.status(500).json({error:'Could not record logout.'});
+  }
+});
 app.post('/api/subscription', requireAuth, async (req,res) => {
   try {
     const {role,email,active} = req.body || {};
