@@ -56,6 +56,66 @@ async function recordActivity(user, action) {
     activity
   );
 }
+app.get('/api/admin/activity', async (req,res) => {
+  try {
+    const secret = process.env.ADMIN_SECRET || '';
+    const supplied = req.headers['x-admin-secret'] || '';
+
+    const secretBuffer = Buffer.from(secret);
+const suppliedBuffer = Buffer.from(supplied);
+
+if (!secret || !supplied ||
+    secretBuffer.length !== suppliedBuffer.length ||
+    !crypto.timingSafeEqual(secretBuffer, suppliedBuffer)) {
+      return res.status(401).json({
+        error:'Administrator access denied.'
+      });
+    }
+
+    const activities = [];
+    let continuationToken;
+
+    do {
+      const result = await s3.send(
+        new ListObjectsV2Command({
+          Bucket:bucket,
+          Prefix:'admin-activity/',
+          ContinuationToken:continuationToken
+        })
+      );
+
+      for (const obj of (result.Contents || [])) {
+        try {
+          activities.push(await readObject(obj.Key));
+        } catch(e) {
+          console.warn('Unreadable activity record:',obj.Key);
+        }
+      }
+
+      continuationToken = result.IsTruncated
+        ? result.NextContinuationToken
+        : undefined;
+
+    } while (continuationToken);
+
+    activities.sort((a,b) =>
+      String(b.timestamp).localeCompare(String(a.timestamp))
+    );
+
+    res.json({
+      totalSignups:activities.filter(a=>a.action==='signup').length,
+      totalSignins:activities.filter(a=>a.action==='login').length,
+      totalSignouts:activities.filter(a=>a.action==='logout').length,
+      activities
+    });
+
+  } catch(e) {
+    console.error(e);
+    res.status(500).json({
+      error:'Could not retrieve admin activity.'
+    });
+  }
+});
 function publicUser(u) {
   const { passwordHash, ...safe } = u;
   return safe;
